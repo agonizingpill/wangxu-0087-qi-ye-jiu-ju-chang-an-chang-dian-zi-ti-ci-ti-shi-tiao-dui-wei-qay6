@@ -76,15 +76,26 @@ def verify_display(conn, code, role, selected):
     return actual
 
 
-def capture(conn, code, cue_code, revision, form, actor):
+def qualify_replay(conn, code, cue_code, revision, form, actor):
+    """Validate every business rule shared by one-shot captures and reassembled streams."""
     entry = current(conn, code, cue_code, revision)
     target = verify_display(conn, code, entry["character_code"], form.screen_code)
     active(conn, form.crew_window, code, actor)
     if target["position_ref"] != form.position_ref or not form.dark_replay:
         raise DomainError(409, "Same physical position and actual dark rehearsal are required")
+    return entry
+
+
+def store_replay(conn, code, cue_code, revision, form, actor, marks):
     return conn.execute(
         "INSERT INTO cue_replays(code,run_code,cue_code,revision,screen_code,window_code,replay_ref,observed_marks,captured_by) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
         (form.code, code, cue_code, revision, form.screen_code, form.crew_window,
-         form.replay_ref, Jsonb(encoded(form.marks)), actor),
+         form.replay_ref, Jsonb(marks), actor),
     ).fetchone()
+
+
+def capture(conn, code, cue_code, revision, form, actor):
+    qualify_replay(conn, code, cue_code, revision, form, actor)
+    marks = encoded(form.marks)
+    return store_replay(conn, code, cue_code, revision, form, actor, marks)
